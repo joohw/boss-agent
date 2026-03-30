@@ -44,6 +44,8 @@
     },
     "files": [
       "**/*",
+      "!.git",
+      "!.git/**",
       "!dist/pack",
       "!dist/pack/**",
       "!.browser-profile",
