@@ -1,0 +1,67 @@
+{
+  "name": "boss-zhipin-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Boss 直聘操作 Agent：CDP 控制浏览器 + joo-agent-core 内核",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "electron/main.mjs",
+  "scripts": {
+    "compile": "tsc -p tsconfig.json",
+    "build": "npm run compile && electron-builder --win --x64",
+    "start": "node dist/server.js",
+    "dev": "npm run compile && cross-env BOSS_ELECTRON_EMBED_SERVER=1 electron .",
+    "cli": "tsx src/cli.ts",
+    "start:cli": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@mariozechner/pi-agent-core": "^0.61.1",
+    "@mariozechner/pi-ai": "^0.61.1",
+    "@sinclair/typebox": "^0.34.48",
+    "dotenv": "^17.3.1",
+    "joo-agent-core": "file:../joo-agent-core",
+    "puppeteer-core": "^24.29.1",
+    "ws": "^8.18.1",
+    "xstate": "^5.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.1",
+    "cross-env": "^7.0.3",
+    "electron": "^35.0.0",
+    "kill-port": "^2.0.1",
+    "electron-builder": "^26.0.12",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "build": {
+    "appId": "com.boss.zhipin.agent",
+    "productName": "Boss Zhipin Agent",
+    "directories": {
+      "output": "dist/pack"
+    },
+    "files": [
+      "**/*",
+      "!dist/pack",
+      "!dist/pack/**",
+      "!.browser-profile",
+      "!.browser-profile/**",
+      "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",
+      "!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples}",
+      "!src",
+      "!src/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
+  }
+}

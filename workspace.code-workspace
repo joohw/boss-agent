@@ -1,0 +1,13 @@
+{
+  "folders": [
+    {
+      "name": "joo-agent-core",
+      "path": "../joo-agent-core"
+    },
+    {
+      "name": "boss-agent",
+      "path": "."
+    }
+  ],
+  "settings": {}
+}

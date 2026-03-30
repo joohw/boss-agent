@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boss Agent — 调试</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --bg-elevated: #161b22;
+      --border: #30363d;
+      --border-muted: #21262d;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --accent: #388bfd;
+      --accent-muted: rgba(56, 139, 253, 0.15);
+      --success: #3fb950;
+      --danger: #f85149;
+      --radius: 10px;
+      --radius-sm: 6px;
+      --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+      /* 滚动条：与面板背景融合，仅滑块可见 */
+      --scrollbar-track: transparent;
+      --scrollbar-thumb: rgba(139, 148, 158, 0.28);
+      --scrollbar-thumb-hover: rgba(139, 148, 158, 0.45);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    /* Firefox */
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    /* Chromium / Safari / legacy Edge */
+    *::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    *::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+
+    *::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 999px;
+    }
+
+    *::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+    }
+
+    *::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    html {
+      font-size: 15px;
+      -webkit-font-smoothing: antialiased;
+      height: 100%;
+    }
+
+    body {
+      margin: 0;
+      height: 100%;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      overflow: hidden; /* 外层不滚动：仅内部容器滚动 */
+    }
+
+    .page {
+      width: 100%;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-workspace {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      align-items: stretch;
+    }
+
+    .panel-workspace-header-cell {
+      padding: 0.65rem 1rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--border-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-workspace-header-main {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 0.75rem;
+      position: relative;
+      -webkit-app-region: drag;
+      user-select: none;
+    }
+
+    .panel-workspace-header-main > .workspace-title-group {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-width: 0;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .panel-workspace-header-main .conn-status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--danger);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+      pointer-events: auto;
+      cursor: default;
+    }
+
+    .panel-workspace-header-main .conn-status-dot.connected {
+      background: var(--success);
+    }
+
+    .panel-workspace-header-main button {
+      -webkit-app-region: no-drag;
+      margin-left: 0;
+    }
+
+    /* 与 .panel-workspace-header-cell 背景一致（避免 secondary 默认 --bg-elevated 与标题栏色差） */
+    .panel-workspace-header-main button.secondary {
+      background: var(--border-muted);
+      border-color: var(--border);
+    }
+
+    .panel-workspace-header-main button.secondary:hover:not(:disabled) {
+      background: #2a3038;
+      border-color: #484f58;
+    }
+
+    .panel-workspace-header-cell:first-child {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .panel-workspace-main {
+      grid-column: 1;
+      grid-row: 2;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      position: relative;
+    }
+
+    .manual-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      padding: 0.5rem 1rem 0.65rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .manual-tools {
+      max-height: 5.5rem;
+      overflow-y: auto;
+    }
+
+    .tool-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+    }
+
+    .tool-btn {
+      padding: 0.25rem 0.55rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .tool-btn:hover:not(:disabled) {
+      background: #2a3038;
+      border-color: #484f58;
+    }
+
+    .tool-btn.selected {
+      border-color: var(--accent);
+      background: var(--accent-muted);
+      color: var(--text);
+    }
+
+    .manual-params {
+      display: flex;
+      align-items: stretch;
+      gap: 0.5rem;
+    }
+
+    .manual-params textarea,
+    .manual-params input {
+      flex: 1;
+      min-height: 2.25rem;
+      height: 2.25rem;
+      font-size: 0.75rem;
+    }
+
+    .manual-params button {
+      flex-shrink: 0;
+      align-self: stretch;
+    }
+
+    @media (max-width: 900px) {}
+
+    section.panel {
+      margin-bottom: 0;
+      background: var(--bg-elevated);
+      border: none;
+      border-radius: 0;
+      overflow: hidden;
+    }
+
+    .panel-workspace-main .panel-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 0;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.65rem 1rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--border-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-body {
+      padding: 0.85rem 1rem 1rem;
+    }
+
+    .panel-body > label:first-child { margin-top: 0; }
+
+    .panel-flat {
+      background: transparent;
+      border: none;
+    }
+
+    .panel-flat .panel-header {
+      display: none;
+    }
+
+    .panel-flat .panel-body {
+      padding: 0;
+    }
+
+    label {
+      display: block;
+      margin-top: 0.65rem;
+      margin-bottom: 0.35rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    input, textarea {
+      width: 100%;
+      margin: 0;
+      padding: 0.5rem 0.65rem;
+      font: inherit;
+      font-size: 0.875rem;
+      font-family: var(--mono);
+      line-height: 1.45;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    textarea {
+      min-height: 4.5rem;
+      resize: vertical;
+    }
+
+    #promptText {
+      border-color: transparent;
+      resize: none;
+      min-height: 4.5rem;
+      height: 4.5rem;
+    }
+
+    #promptText:focus {
+      box-shadow: none;
+      border-color: transparent;
+    }
+
+    #toolParams { min-height: 2.25rem; }
+
+    input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-muted);
+    }
+
+    input::placeholder, textarea::placeholder {
+      color: var(--text-muted);
+      opacity: 0.8;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.65rem;
+    }
+
+    .prompt-actions {
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-end;
+      gap: 0.75rem;
+      margin-top: 0.65rem;
+    }
+
+    .prompt-actions-left {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .prompt-actions-left .hint {
+      margin: 0;
+    }
+
+    .prompt-actions button {
+      flex: 0 0 auto;
+    }
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.45rem 0.9rem;
+      font: inherit;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: #fff;
+      background: #1f6feb;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    button:hover:not(:disabled) {
+      background: #2a7fff;
+    }
+
+    button:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-muted);
+    }
+
+    button.secondary {
+      color: var(--text);
+      background: var(--bg-elevated);
+      border-color: var(--border);
+    }
+
+    button.secondary:hover:not(:disabled) {
+      background: #2a3038;
+      border-color: #484f58;
+    }
+
+    button.small {
+      padding: 0.3rem 0.55rem;
+      font-size: 0.75rem;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .hint {
+      margin: 0.5rem 0 0;
+      font-size: 0.75rem;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+
+    .hint code {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      padding: 0.1rem 0.3rem;
+      border-radius: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .hint kbd {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .prompt-actions-left .composer-prompt-hint:not(:empty) {
+      margin-top: 0.35rem;
+      color: var(--text-muted);
+    }
+
+    .prompt-actions-left .composer-prompt-hint.err {
+      color: var(--danger);
+    }
+
+    .empty-state {
+      margin: 0;
+      padding: 0.75rem 0;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .chat-messages {
+      flex: 1;
+      min-height: 12rem;
+      min-height: 0;
+      max-height: none;
+      overflow-y: auto;
+      padding: 0.85rem 1rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .chat-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 0;
+    }
+
+    .chat-composer {
+      padding: 0.85rem 1rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .chat-msg {
+      max-width: 95%;
+      padding: 0.55rem 0.75rem;
+      border-radius: var(--radius-sm);
+      font-size: 0.875rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .chat-msg-user {
+      align-self: flex-end;
+      background: var(--accent-muted);
+      border: 1px solid rgba(56, 139, 253, 0.35);
+    }
+
+    .chat-msg-assistant {
+      align-self: stretch;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .chat-msg-toolResult {
+      align-self: stretch;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      background: rgba(110, 118, 129, 0.12);
+      border: 1px dashed var(--border);
+    }
+
+    .chat-msg-system {
+      align-self: stretch;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      background: transparent;
+      border: 1px solid var(--border-muted);
+    }
+
+    .chat-msg-label {
+      font-size: 0.65rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 0.25rem;
+    }
+
+    .chat-msg-streaming {
+      opacity: 0.85;
+    }
+
+    .chat-msg-streaming.chat-msg-thinking-phase {
+      border-color: rgba(163, 113, 247, 0.45);
+    }
+
+    .chat-msg-streaming.chat-msg-thinking-phase .chat-msg-label {
+      color: #a371f7;
+    }
+
+  </style>
+</head>
+<body>
+  <div class="page">
+    <section class="panel panel-workspace" id="panelWorkspace">
+      <div class="panel-workspace-header-cell panel-workspace-header-main">
+        <span class="workspace-title-group">
+          <span class="workspace-title-text">Boss Agent</span>
+          <span
+            id="connStatusDot"
+            class="conn-status-dot"
+            role="status"
+            aria-live="polite"
+            title="未连接"
+            aria-label="未连接"
+          ></span>
+        </span>
+        <button type="button" id="btnToggleAside" class="secondary small" aria-expanded="false">手动</button>
+      </div>
+      <div class="panel-workspace-main">
+        <div class="panel-body">
+          <div id="chatMessages" class="chat-messages">
+            <div class="chat-msg chat-msg-system" id="chatPlaceholder">连接后，向模型发送消息或运行工具，对话将显示在这里。</div>
+          </div>
+          <div class="chat-divider"></div>
+          <div id="chatComposer" class="chat-composer">
+            <textarea id="promptText" placeholder="输入消息；Enter 换行，Shift+Enter 发送"></textarea>
+            <div class="prompt-actions">
+              <div class="prompt-actions-left">
+                <p class="hint" id="composerShortcutHint">
+                  快捷键：<code>Enter</code> 换行 · <code>Shift+Enter</code> 发送 · <kbd>Shift</kbd>+<kbd>N</kbd> 新会话
+                </p>
+                <p class="hint composer-prompt-hint" id="promptHint"></p>
+              </div>
+              <button type="button" id="btnPrompt">发送</button>
+            </div>
+          </div>
+          <div id="manualPanel" class="manual-panel" hidden>
+            <div class="manual-tools">
+              <p class="empty-state" id="toolEmpty">加载中…</p>
+              <div id="toolList" class="tool-btns"></div>
+            </div>
+            <div class="manual-params">
+              <input id="toolParams" spellcheck="false" placeholder="{}" value="{}" />
+              <button type="button" id="btnRunTool" disabled>执行</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+      const wsUrl = wsProto + "//" + location.host + "/ws";
+
+      const LS_SESSION = "boss_session_id";
+      const connStatusDotEl = document.getElementById("connStatusDot");
+      const promptHintEl = document.getElementById("promptHint");
+
+      function setConnDot(connected, titleText) {
+        if (!connStatusDotEl) return;
+        connStatusDotEl.classList.toggle("connected", !!connected);
+        var t = titleText || "";
+        connStatusDotEl.title = t;
+        connStatusDotEl.setAttribute("aria-label", t);
+      }
+
+      function setPromptHint(text, isError) {
+        if (!promptHintEl) return;
+        promptHintEl.textContent = text || "";
+        promptHintEl.classList.toggle("err", !!isError);
+      }
+      const chatMessagesEl = document.getElementById("chatMessages");
+      const toolListEl = document.getElementById("toolList");
+      const toolEmptyEl = document.getElementById("toolEmpty");
+      const btnRunTool = document.getElementById("btnRunTool");
+      const btnToggleAside = document.getElementById("btnToggleAside");
+      const chatComposerEl = document.getElementById("chatComposer");
+      const manualPanelEl = document.getElementById("manualPanel");
+
+      let selectedToolName = null;
+      let streamingRow = null;
+      let toolsByName = Object.create(null);
+
+      function textFromUserContent(c) {
+        if (typeof c === "string") return c;
+        if (!Array.isArray(c)) return "";
+        return c
+          .map(function (part) {
+            if (part && part.type === "text") return part.text || "";
+            return "";
+          })
+          .join("");
+      }
+
+      function textFromAssistantContent(c) {
+        if (!Array.isArray(c)) return "";
+        return c
+          .map(function (part) {
+            if (!part) return "";
+            if (part.type === "text") return part.text || "";
+            if (part.type === "thinking") {
+              return part.thinking ? "[思考] " + part.thinking : "[思考中…]";
+            }
+            if (part.type === "toolCall") {
+              return "[工具 " + part.name + "] " + JSON.stringify(part.arguments || {});
+            }
+            return "";
+          })
+          .filter(Boolean)
+          .join("\n");
+      }
+
+      function textFromToolResultContent(c) {
+        if (!Array.isArray(c)) return "";
+        return c
+          .map(function (p) {
+            return p && p.type === "text" ? p.text || "" : "";
+          })
+          .join("");
+      }
+
+      function scrollChatToBottom() {
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      }
+
+      function clearStreamingRow() {
+        if (streamingRow && streamingRow.parentNode) {
+          streamingRow.parentNode.removeChild(streamingRow);
+        }
+        streamingRow = null;
+      }
+
+      function renderMessages(messages) {
+        clearStreamingRow();
+        chatMessagesEl.innerHTML = "";
+        if (!messages || messages.length === 0) {
+          var ph = document.createElement("div");
+          ph.className = "chat-msg chat-msg-system";
+          ph.id = "chatPlaceholder";
+          ph.textContent = "暂无消息。在下方发送一条，或从右侧运行工具。";
+          chatMessagesEl.appendChild(ph);
+          return;
+        }
+        messages.forEach(function (m) {
+          if (!m || !m.role) return;
+          var row = document.createElement("div");
+          var label = document.createElement("div");
+          label.className = "chat-msg-label";
+          var body = document.createElement("div");
+          if (m.role === "user") {
+            row.className = "chat-msg chat-msg-user";
+            label.textContent = "用户";
+            body.textContent = textFromUserContent(m.content);
+          } else if (m.role === "assistant") {
+            row.className = "chat-msg chat-msg-assistant";
+            label.textContent = "助手";
+            body.textContent = textFromAssistantContent(m.content);
+          } else if (m.role === "toolResult") {
+            row.className = "chat-msg chat-msg-toolResult";
+            label.textContent = "工具结果 · " + (m.toolName || "");
+            body.textContent = textFromToolResultContent(m.content);
+          } else {
+            row.className = "chat-msg chat-msg-system";
+            label.textContent = m.role;
+            try {
+              body.textContent = JSON.stringify(m, null, 2);
+            } catch (_e) {
+              body.textContent = String(m);
+            }
+          }
+          row.appendChild(label);
+          row.appendChild(body);
+          chatMessagesEl.appendChild(row);
+        });
+        scrollChatToBottom();
+      }
+
+      function streamingAssistantLabel(message) {
+        if (!message || !Array.isArray(message.content) || message.content.length === 0) {
+          return "助手（生成中…）";
+        }
+        var last = message.content[message.content.length - 1];
+        if (last && last.type === "thinking") return "助手（思考中…）";
+        return "助手（生成中…）";
+      }
+
+      function updateStreamingAssistant(message) {
+        if (!message || message.role !== "assistant") return;
+        if (!streamingRow) {
+          streamingRow = document.createElement("div");
+          streamingRow.className = "chat-msg chat-msg-assistant chat-msg-streaming";
+          var label = document.createElement("div");
+          label.className = "chat-msg-label";
+          label.textContent = "助手（生成中…）";
+          var body = document.createElement("div");
+          body.className = "stream-body";
+          streamingRow.appendChild(label);
+          streamingRow.appendChild(body);
+          chatMessagesEl.appendChild(streamingRow);
+        }
+        var lbl = streamingRow.querySelector(".chat-msg-label");
+        if (lbl) lbl.textContent = streamingAssistantLabel(message);
+        var thinkingPhase =
+          Array.isArray(message.content) &&
+          message.content.length > 0 &&
+          message.content[message.content.length - 1].type === "thinking";
+        streamingRow.classList.toggle("chat-msg-thinking-phase", !!thinkingPhase);
+        var b = streamingRow.querySelector(".stream-body");
+        if (b) {
+          var txt = textFromAssistantContent(message.content);
+          if (!txt) txt = "等待回复…";
+          b.textContent = txt;
+        }
+        scrollChatToBottom();
+      }
+
+      function appendSystemLine(text) {
+        var ph = document.getElementById("chatPlaceholder");
+        if (ph && ph.parentNode) {
+          ph.parentNode.removeChild(ph);
+        }
+        var row = document.createElement("div");
+        row.className = "chat-msg chat-msg-system";
+        var body = document.createElement("div");
+        body.textContent = text;
+        row.appendChild(body);
+        chatMessagesEl.appendChild(row);
+        scrollChatToBottom();
+      }
+
+      function appendUserLine(text) {
+        var ph = document.getElementById("chatPlaceholder");
+        if (ph && ph.parentNode) {
+          ph.parentNode.removeChild(ph);
+        }
+        var row = document.createElement("div");
+        row.className = "chat-msg chat-msg-user";
+        var label = document.createElement("div");
+        label.className = "chat-msg-label";
+        label.textContent = "用户";
+        var body = document.createElement("div");
+        body.textContent = text;
+        row.appendChild(label);
+        row.appendChild(body);
+        chatMessagesEl.appendChild(row);
+        scrollChatToBottom();
+      }
+
+      function finalizeStreamingAssistant(message) {
+        if (!message || message.role !== "assistant") return;
+        var txt = textFromAssistantContent(message.content);
+        if (streamingRow) {
+          var lbl = streamingRow.querySelector(".chat-msg-label");
+          if (lbl) lbl.textContent = "助手";
+          var b = streamingRow.querySelector(".stream-body");
+          if (b) {
+            b.textContent = txt || "";
+            b.className = "";
+          }
+          streamingRow.classList.remove("chat-msg-streaming", "chat-msg-thinking-phase");
+          streamingRow = null;
+        } else {
+          var ph = document.getElementById("chatPlaceholder");
+          if (ph && ph.parentNode) {
+            ph.parentNode.removeChild(ph);
+          }
+          var row = document.createElement("div");
+          row.className = "chat-msg chat-msg-assistant";
+          var label = document.createElement("div");
+          label.className = "chat-msg-label";
+          label.textContent = "助手";
+          var body = document.createElement("div");
+          body.textContent = txt;
+          row.appendChild(label);
+          row.appendChild(body);
+          chatMessagesEl.appendChild(row);
+        }
+        scrollChatToBottom();
+      }
+
+      function appendToolResultRow(message) {
+        if (!message || message.role !== "toolResult") return;
+        var ph = document.getElementById("chatPlaceholder");
+        if (ph && ph.parentNode) {
+          ph.parentNode.removeChild(ph);
+        }
+        var row = document.createElement("div");
+        row.className = "chat-msg chat-msg-toolResult";
+        var label = document.createElement("div");
+        label.className = "chat-msg-label";
+        label.textContent = "工具结果 · " + (message.toolName || "");
+        var body = document.createElement("div");
+        body.textContent = textFromToolResultContent(message.content);
+        row.appendChild(label);
+        row.appendChild(body);
+        chatMessagesEl.appendChild(row);
+        scrollChatToBottom();
+      }
+
+      function handleAgentEvent(ev) {
+        if (!ev || !ev.type) return;
+        if (ev.type === "agent_end" && Array.isArray(ev.messages)) {
+          renderMessages(ev.messages);
+          return;
+        }
+        if (ev.type === "message_start" && ev.message && ev.message.role === "assistant") {
+          updateStreamingAssistant(ev.message);
+          return;
+        }
+        if (ev.type === "message_update" && ev.message) {
+          updateStreamingAssistant(ev.message);
+          return;
+        }
+        if (ev.type === "message_end" && ev.message) {
+          var msg = ev.message;
+          if (msg.role === "assistant") {
+            finalizeStreamingAssistant(msg);
+            return;
+          }
+          if (msg.role === "toolResult") {
+            appendToolResultRow(msg);
+            return;
+          }
+          return;
+        }
+        if (ev.type === "turn_end") {
+          return;
+        }
+      }
+
+      function send(obj) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        ws.send(JSON.stringify(obj));
+      }
+
+      function syncSessionWithWelcome(serverSessionId) {
+        if (!serverSessionId) return;
+        var saved = localStorage.getItem(LS_SESSION);
+        if (!saved) {
+          localStorage.setItem(LS_SESSION, serverSessionId);
+          return;
+        }
+        if (saved !== serverSessionId) {
+          send({ type: "resume_session", sessionId: saved });
+        }
+      }
+
+      function schemaToExample(schema) {
+        if (!schema || typeof schema !== "object") return {};
+        var s = schema;
+        if (s && s.schema && typeof s.schema === "object") s = s.schema;
+        if (s && s.parameters && typeof s.parameters === "object") s = s.parameters;
+        if (s && s.inputSchema && typeof s.inputSchema === "object") s = s.inputSchema;
+
+        var type = s.type;
+        if (Array.isArray(type)) type = type[0];
+
+        if (type === "object" || (!type && s.properties)) {
+          var out = {};
+          var props = s.properties || {};
+          var required = Array.isArray(s.required) ? s.required : [];
+          required.forEach(function (k) {
+            if (!props || !props[k]) {
+              out[k] = null;
+              return;
+            }
+            out[k] = schemaToExample(props[k]);
+          });
+          return out;
+        }
+        if (type === "array") return [];
+        if (s && Array.isArray(s.enum) && s.enum.length > 0) return s.enum[0];
+        if (type === "string") return "";
+        if (type === "number" || type === "integer") return 0;
+        if (type === "boolean") return false;
+        return null;
+      }
+
+      function setSelected(name) {
+        selectedToolName = name;
+        document.querySelectorAll(".tool-btn").forEach(function (el) {
+          el.classList.toggle("selected", el.dataset.name === name);
+        });
+        btnRunTool.disabled = !name;
+        if (!name) return;
+        var tool = toolsByName[name];
+        if (!tool) return;
+        var paramsEl = document.getElementById("toolParams");
+        var example = schemaToExample(tool.schema);
+        try {
+          paramsEl.value = JSON.stringify(example || {}, null, 2);
+        } catch (_e) {
+          paramsEl.value = "{}";
+        }
+      }
+
+      function renderTools(tools) {
+        toolListEl.innerHTML = "";
+        toolsByName = Object.create(null);
+        if (!tools || tools.length === 0) {
+          toolEmptyEl.style.display = "block";
+          toolEmptyEl.textContent = "当前状态无可用工具";
+          setSelected(null);
+          return;
+        }
+        toolEmptyEl.style.display = "none";
+
+        tools.forEach(function (t) {
+          toolsByName[t.name] = t;
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tool-btn";
+          btn.dataset.name = t.name;
+          btn.textContent = t.label && t.label !== t.name ? t.label : t.name;
+          btn.onclick = function () { setSelected(t.name); };
+          toolListEl.appendChild(btn);
+        });
+        setSelected(null);
+      }
+
+      function setManualMode(enabled) {
+        if (!btnToggleAside) return;
+        chatComposerEl.hidden = !!enabled;
+        manualPanelEl.hidden = !enabled;
+        btnToggleAside.classList.toggle("secondary", !enabled);
+        btnToggleAside.setAttribute("aria-expanded", enabled ? "true" : "false");
+      }
+
+      var ws = null;
+      var reconnectTimer = null;
+      var reconnectAttempt = 0;
+
+      function reconnectDelayMs(attempt) {
+        return Math.min(5000, 500 * Math.pow(2, attempt));
+      }
+
+      function scheduleReconnect() {
+        if (reconnectTimer) return;
+        var delay = reconnectDelayMs(reconnectAttempt);
+        var nextAttempt = reconnectAttempt + 1;
+        setConnDot(
+          false,
+          "连接断开，" + (delay / 1000).toFixed(1) + "s 后重连（第 " + nextAttempt + " 次）"
+        );
+        reconnectTimer = setTimeout(function () {
+          reconnectTimer = null;
+          connectWebSocket();
+        }, delay);
+        reconnectAttempt = nextAttempt;
+      }
+
+      function connectWebSocket() {
+        setConnDot(false, reconnectAttempt > 0 ? "重连中…" : "连接中…");
+        ws = new WebSocket(wsUrl);
+        ws.onopen = function () {
+          reconnectAttempt = 0;
+          setConnDot(true, "已连接");
+        };
+        ws.onclose = function () {
+          scheduleReconnect();
+        };
+        ws.onerror = function () {
+          setConnDot(false, "连接错误");
+        };
+        ws.onmessage = function (ev) {
+          try {
+            var msg = JSON.parse(ev.data);
+            if (msg.type === "welcome") {
+              if (msg.sessionId) {
+                syncSessionWithWelcome(msg.sessionId);
+              }
+              return;
+            }
+            if (msg.type === "snapshot") {
+              renderTools(msg.tools);
+              if (Array.isArray(msg.messages)) {
+                renderMessages(msg.messages);
+              }
+              return;
+            }
+            if (msg.type === "agent_event") {
+              handleAgentEvent(msg.event);
+              return;
+            }
+            if (msg.type === "state_change") {
+              return;
+            }
+            if (msg.type === "tool_result") {
+              try {
+                appendSystemLine("[手动工具] " + JSON.stringify(msg.payload));
+              } catch (_e) {
+                appendSystemLine("[手动工具] 已完成");
+              }
+              return;
+            }
+            if (msg.type === "prompt_done") {
+              setPromptHint("");
+              document.getElementById("promptText").value = "";
+              return;
+            }
+            if (msg.type === "prompt_error") {
+              setPromptHint("对话出错：" + (msg.message || ""), true);
+              return;
+            }
+            if (msg.type === "pong") return;
+            if (msg.type === "error") {
+              setPromptHint("错误：" + (msg.message || ""), true);
+            }
+          } catch (_e) {}
+        };
+      }
+
+      connectWebSocket();
+
+      function startNewSession() {
+        var id =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : "s-" + String(Date.now()) + "-" + String(Math.random()).slice(2, 10);
+        localStorage.setItem(LS_SESSION, id);
+        send({ type: "resume_session", sessionId: id });
+      }
+
+      var btnNewSession = document.getElementById("btnNewSession");
+      if (btnNewSession) {
+        btnNewSession.onclick = function () {
+          startNewSession();
+        };
+      }
+
+      document.addEventListener(
+        "keydown",
+        function (e) {
+          if (!e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+          if (e.code !== "KeyN") return;
+          e.preventDefault();
+          startNewSession();
+        },
+        true
+      );
+
+      if (btnToggleAside) {
+        btnToggleAside.onclick = function () {
+          setManualMode(manualPanelEl.hidden);
+        };
+      }
+
+      document.getElementById("btnRunTool").onclick = function () {
+        if (!selectedToolName) {
+          alert("请先单击选中一个工具");
+          return;
+        }
+        var params;
+        try {
+          params = JSON.parse(document.getElementById("toolParams").value || "{}");
+        } catch (e) {
+          alert("参数 JSON 无效");
+          return;
+        }
+        send({ type: "run_tool", name: selectedToolName, params: params });
+      };
+
+      document.getElementById("btnPrompt").onclick = function () {
+        var promptInputEl = document.getElementById("promptText");
+        var text = promptInputEl.value;
+        if (!text || !text.trim()) {
+          setPromptHint("请输入消息后再发送", false);
+          return;
+        }
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          setPromptHint("未连接，无法发送", true);
+          return;
+        }
+        setPromptHint("处理中…", false);
+        appendUserLine(text);
+        send({ type: "prompt", text: text });
+        promptInputEl.value = "";
+        promptInputEl.focus();
+      };
+
+      document.getElementById("promptText").addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return;
+        if (!e.shiftKey) return; // Enter: newline; Shift+Enter: send
+        e.preventDefault();
+        document.getElementById("btnPrompt").click();
+      });
+    })();
+  </script>
+</body>
+</html>
